@@ -1,13 +1,12 @@
 # pnpm 10 reads onlyBuiltDependencies; pnpm 11+ (CI `version: latest`) requires allowBuilds.
 onlyBuiltDependencies:
-  - esbuild
-  - spawn-sync
   - unrs-resolver
 
 allowBuilds:
-  esbuild: true
-  spawn-sync: true
   unrs-resolver: true
 
 overrides:
   'node-forge@<1.4.1': '1.4.1'
+  # readdir-glob 4 only raises the Node floor to 20 and updates minimatch to 11;
+  # archiver 8 still caps it at v3, which resolves to vulnerable minimatch 10.
+  'readdir-glob@^3.0.0': '4.0.0'

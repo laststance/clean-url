@@ -1,7 +1,7 @@
 {
   "name": "clean-url",
   "version": "1.2.2",
-  "packageManager": "pnpm@12.23.0+sha512.02da94ffaf133f46074322afe552f90d40b5f71ae259aefbccdacc5085b1d617e98d65e0131f5748b9b67445978ee5055d7d59a473f1eef0d504854fefcd5975",
+  "packageManager": "pnpm@12.26.0+sha512.5b4e5e08e703dcbc8bfe091e747d1cf70b3449d96da39137b050cb4904f3eaa4ce3cf9e45fb09a3290a64f03d8e8b370f95b90ef9a937fd00fb39f83348345a9",
   "description": "Removes tracking parameters from url",
   "license": "ISC",
   "author": "Ryota Murakami <dojce1048@gmail.com> (https://github.com/laststance)",
@@ -25,13 +25,13 @@
     "validate": "pnpm lint && pnpm test:unit && pnpm typecheck"
   },
   "devDependencies": {
-    "@playwright/test": "^1.65.1",
-    "@types/chrome": "^0.3.9",
+    "@playwright/test": "^1.65.2",
+    "@types/chrome": "^0.3.10",
     "@types/node": "^26.6.11",
     "@typescript/native": "npm:typescript@^7.0.2",
     "@vitest/coverage-v8": "^5.1.2",
     "@vitest/ui": "^5.1.2",
-    "bestzip": "^4.0.4",
+    "bestzip": "^4.0.5",
     "eslint": "^10.16.0",
     "eslint-config-ts-prefixer": "^5.1.0",
     "eslint-import-resolver-node": "^0.4.0",
