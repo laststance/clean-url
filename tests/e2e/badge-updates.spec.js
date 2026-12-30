@@ -44,6 +44,13 @@ for (const menuItem of [
 
       // Assert
       await expect.poll(readBadge, { intervals: [50] }).toBe('0');
+      // Switching away and back must not clear the feedback early
+      await serviceWorker.evaluate(async () => {
+        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+        chrome.tabs.onActivated.dispatch({ tabId: tab.id, windowId: tab.windowId });
+      });
+      await page.waitForTimeout(500);
+      expect(await readBadge()).toBe('0');
       await expect.poll(readBadge).toBe('');
       await expect(page).toHaveURL('https://example.com/product?page=2');
     } finally {
@@ -86,16 +93,18 @@ test('rapid events on one tab update its badge once with the right count', async
         writtenTexts.push(details.text);
         return originalSetBadgeText.call(chrome.action, details);
       };
-      // Same event Chrome sends on each tab switch
+      // Same event Chrome sends on each tab switch; the burst lasts longer than the 100 ms wait
       for (let switchCount = 0; switchCount < 10; switchCount += 1) {
         chrome.tabs.onActivated.dispatch({ tabId: tab.id, windowId: tab.windowId });
+        await new Promise(resolve => setTimeout(resolve, 20));
       }
+      const textsDuringBurst = [...writtenTexts];
       await new Promise(resolve => setTimeout(resolve, 600));
-      return writtenTexts;
+      return { textsDuringBurst, textsAfterBurst: writtenTexts };
     });
 
     // Assert
-    expect(badgeTexts).toEqual(['2']);
+    expect(badgeTexts).toEqual({ textsDuringBurst: [], textsAfterBurst: ['2'] });
   } finally {
     // Release the isolated browser profile even after a failure
     await context.close();

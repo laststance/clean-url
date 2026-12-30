@@ -11,6 +11,9 @@ import { BADGE } from '../utils/config';
 // Pending badge update per tab, so repeated tab events restart one timer
 const badgeUpdateTimers = new Map<number, ReturnType<typeof setTimeout>>();
 
+// Tabs that show the "0" badge now, so a tab switch does not clear it early
+const noChangesBadgeTabs = new Set<number>();
+
 export default defineBackground({
   main: () => {
     console.log('Clean URL background service worker initialized');
@@ -158,6 +161,11 @@ function handleTabUpdate(
  * handleTabActivation({ tabId: 1, windowId: 1 }) // schedules one badge update
  */
 function handleTabActivation(activeInfo: Parameters<Parameters<typeof chrome.tabs.onActivated.addListener>[0]>[0]): void {
+  // The "0" badge already has its own pending update
+  if (noChangesBadgeTabs.has(activeInfo.tabId)) {
+    return;
+  }
+
   scheduleBadgeUpdate(activeInfo.tabId);
 }
 
@@ -338,6 +346,7 @@ async function showNoChangesBadge(tabId?: number): Promise<void> {
 
   await setBadge(tabId, '0');
   scheduleBadgeUpdate(tabId, BADGE.NO_CHANGES_DURATION_MS);
+  noChangesBadgeTabs.add(tabId);
 }
 
 /**
@@ -350,6 +359,7 @@ async function showNoChangesBadge(tabId?: number): Promise<void> {
 function cancelBadgeUpdate(tabId: number): void {
   clearTimeout(badgeUpdateTimers.get(tabId));
   badgeUpdateTimers.delete(tabId);
+  noChangesBadgeTabs.delete(tabId);
 }
 
 /**
@@ -366,6 +376,7 @@ function scheduleBadgeUpdate(tabId: number, delayMs: number = BADGE.UPDATE_DELAY
 
   badgeUpdateTimers.set(tabId, setTimeout(async () => {
     badgeUpdateTimers.delete(tabId);
+    noChangesBadgeTabs.delete(tabId);
 
     try {
       // Read the URL now, since the tab may have moved on during the wait

@@ -87,6 +87,18 @@ describe('Markdown link for a GitHub page', () => {
     );
   });
 
+  test('repository link keeps a description that looks like an issue title', () => {
+    // Arrange
+    const title = 'octo/app: Notes · Issue #17 · octo/app';
+    const url = 'https://github.com/octo/app';
+
+    // Act
+    const markdown = formatMarkdownLink(title, url);
+
+    // Assert
+    expect(markdown).toBe('[octo/app: Notes · Issue #17 · octo/app](https://github.com/octo/app)');
+  });
+
   test('page on another site keeps a title that looks like a GitHub pull request', () => {
     // Arrange
     const title = 'Fix bug by octocat · Pull Request #1 · octo/app';
