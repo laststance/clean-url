@@ -12,7 +12,11 @@ export const BADGE = {
   /** Default badge background color (purple/blue) */
   DEFAULT_COLOR: '#667eea',
   /** Maximum badge count display before showing "99+" */
-  MAX_COUNT: 99
+  MAX_COUNT: 99,
+  /** Wait before a badge update, so repeated tab events cause one update (in milliseconds) */
+  UPDATE_DELAY_MS: 100,
+  /** How long the "0" badge stays after a right-click action finds nothing to remove (in milliseconds) */
+  NO_CHANGES_DURATION_MS: 2000
 } as const;
 
 /**

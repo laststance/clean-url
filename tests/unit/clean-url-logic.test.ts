@@ -277,6 +277,18 @@ describe('Clean URL Logic', () => {
         expect(result.removedCount).toBe(3);
       });
 
+      test('Yandex search result link loses its ysclid tracker and counts as an ad tracker', () => {
+        // Arrange
+        const url = 'https://cdek.shopping/m/13812/arcteryx?ysclid=mizzt7bk58193530417';
+
+        // Act
+        const result = analyzeUrl(url);
+
+        // Assert
+        expect(result.cleanedUrl).toBe('https://cdek.shopping/m/13812/arcteryx');
+        expect(result.summary.ads).toBe(1);
+      });
+
       test('should include ad platform tracker patterns', () => {
         const adParams = ['gclid', 'yclid', 'dclid', 'msclkid'];
 

@@ -27,6 +27,7 @@ Create a Chrome extension that removes tracking parameters from URLs when the us
 ### Ad Platform Trackers:
 - `gclid` (Google Click ID)
 - `yclid` (Yandex Click ID)
+- `ysclid` (Yandex Search Click ID)
 - `dclid` (DoubleClick Click ID)
 - `msclkid` (Microsoft Click ID)
 
