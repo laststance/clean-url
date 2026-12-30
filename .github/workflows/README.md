@@ -32,7 +32,7 @@ This directory contains comprehensive GitHub Actions workflows for the Clean URL
 
 - **Chrome Store API v2:** [Submission script](../../scripts/submit-chrome.mjs) uploads the package and submits it for review; Google approval and public availability are separate stages
 - **Optional Edge Support:** Enabled only when the `ENABLE_EDGE_PUBLISH` repository variable is `true`
-- **Dry Run Mode:** Exchanges the OAuth refresh token and reads the configured Chrome item status without uploading or submitting, including while an existing revision is pending review
+- **Dry Run Mode:** Signs in as the service account and reads the configured Chrome item status without uploading or submitting, including while an existing revision is pending review
 - **Pending Review Protection:** Stops a real submission when an existing revision is under review
 - **Artifact Management:** Downloads and processes build packages
 - **Release Runtime:** Uses Node.js 24 and the pnpm version declared in `package.json`'s `packageManager` field
@@ -60,9 +60,8 @@ This directory contains comprehensive GitHub Actions workflows for the Clean URL
 # Chrome Web Store
 CHROME_EXTENSION_ID=your_32_character_extension_id
 CHROME_PUBLISHER_ID=your_publisher_id_from_store_dashboard_settings
-CHROME_CLIENT_ID=your_chrome_client_id
-CHROME_CLIENT_SECRET=your_chrome_client_secret
-CHROME_REFRESH_TOKEN=your_chrome_refresh_token
+CHROME_SERVICE_ACCOUNT_CLIENT_EMAIL=client_email_from_the_json_key
+CHROME_SERVICE_ACCOUNT_PRIVATE_KEY=private_key_from_the_json_key
 
 # Edge Addons
 EDGE_CLIENT_ID=your_edge_client_id
@@ -95,11 +94,14 @@ CODECOV_TOKEN=your_codecov_token
 3. Release workflow builds the Chrome ZIP and submits it for review with automatic publication after approval
 4. Use manual dispatch with `dry_run=true` to verify credentials and item access without changing the current Store revision
 
-### Chrome OAuth maintenance
+### Chrome service account maintenance
 
-Use the existing Google Cloud OAuth client with the `https://www.googleapis.com/auth/chromewebstore` scope. External OAuth apps in **Testing** issue refresh tokens that expire after seven days. Set the consent screen's publishing status to **In production**, then authorize again to obtain a new refresh token. Production status removes that testing-specific lifetime; tokens can still be revoked or expire for other reasons. See [Google's refresh token expiration rules](https://developers.google.com/identity/protocols/oauth2#expiration).
+The release signs in as the service account `chrome-web-store-publish` in Google Cloud project `clean-url-474921`. No user refresh token is involved, so nothing expires between releases. See [Use a service account with the Chrome Web Store API](https://developer.chrome.com/docs/webstore/service-accounts).
 
-Save the new client secret and refresh token only as repository Actions secrets. Never commit credentials, print token responses, or include them in workflow artifacts. Preserve an existing client secret until the replacement passes verification. The publisher ID is available in the Chrome Web Store developer dashboard's Settings page.
+- The Chrome Web Store Developer Dashboard lists its email under **Settings → Service account**. A publisher can have only one, and it can access every item of that publisher.
+- To replace the key, create a new JSON key in Google Cloud, save `client_email` and `private_key` as the two repository Actions secrets, run the dry run below, then delete the old key in Google Cloud.
+- Never commit the JSON key, print token responses, or include either in workflow artifacts. Delete the downloaded file once the secrets are saved.
+- The publisher ID is on the same Settings page.
 
 Verify the saved secrets with:
 

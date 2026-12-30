@@ -1,3 +1,4 @@
+import { createSign } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
@@ -26,6 +27,35 @@ async function requestGoogle(request, url, options, stage) {
 }
 
 /**
+ * Signs the short-lived JWT that Google exchanges for an access token.
+ * Used by {@link submitChrome} on every run, so no user refresh token can expire.
+ * @param clientEmail - Service account email registered in the Chrome Web Store Developer Dashboard.
+ * @param privateKey - PEM private key from the service account's JSON key.
+ * @returns The signed JWT, valid for one hour.
+ * @throws When the private key is not a readable PEM key; the message never contains the key.
+ * @example
+ * createServiceAccountAssertion('publisher@project.iam.gserviceaccount.com', privateKey) // => 'eyJhbGciOi...'
+ */
+function createServiceAccountAssertion(clientEmail, privateKey) {
+  const issuedAt = Math.floor(Date.now() / 1000);
+  const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url');
+  const unsignedToken = `${encode({ alg: 'RS256', typ: 'JWT' })}.${encode({
+    iss: clientEmail,
+    scope: 'https://www.googleapis.com/auth/chromewebstore',
+    aud: 'https://oauth2.googleapis.com/token',
+    iat: issuedAt,
+    exp: issuedAt + 3600,
+  })}`;
+  try {
+    // A secret copied straight from the JSON key can hold `\n` as two characters
+    const pemKey = privateKey.replace(/\\n/g, '\n');
+    return `${unsignedToken}.${createSign('RSA-SHA256').update(unsignedToken).sign(pemKey, 'base64url')}`;
+  } catch {
+    throw new Error('Authentication: invalid CHROME_SERVICE_ACCOUNT_PRIVATE_KEY');
+  }
+}
+
+/**
  * Verifies Chrome Store access or uploads and submits a new release using API v2.
  * Called by the Release workflow; dry runs only authenticate and read item status.
  * @param options - Credentials from Actions secrets and injectable test transports.
@@ -35,7 +65,7 @@ async function requestGoogle(request, url, options, stage) {
  * await submitChrome({ env: process.env, dryRun: true });
  */
 export async function submitChrome({ env, dryRun = false, zipPath, request = fetch, wait = delay, log = console.log }) {
-  const required = ['CHROME_CLIENT_ID', 'CHROME_CLIENT_SECRET', 'CHROME_REFRESH_TOKEN', 'CHROME_PUBLISHER_ID', 'CHROME_EXTENSION_ID'];
+  const required = ['CHROME_SERVICE_ACCOUNT_CLIENT_EMAIL', 'CHROME_SERVICE_ACCOUNT_PRIVATE_KEY', 'CHROME_PUBLISHER_ID', 'CHROME_EXTENSION_ID'];
   // Reject missing configuration before any request or package upload.
   for (const name of required) {
     if (!env[name]?.trim()) throw new Error(`Missing ${name}`);
@@ -47,7 +77,10 @@ export async function submitChrome({ env, dryRun = false, zipPath, request = fet
   const endpoint = `https://chromewebstore.googleapis.com/v2/${item}`;
   const token = await requestGoogle(request, 'https://oauth2.googleapis.com/token', {
     method: 'POST',
-    body: new URLSearchParams({ client_id: env.CHROME_CLIENT_ID, client_secret: env.CHROME_CLIENT_SECRET, refresh_token: env.CHROME_REFRESH_TOKEN, grant_type: 'refresh_token' }),
+    body: new URLSearchParams({
+      grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+      assertion: createServiceAccountAssertion(env.CHROME_SERVICE_ACCOUNT_CLIENT_EMAIL, env.CHROME_SERVICE_ACCOUNT_PRIVATE_KEY),
+    }),
   }, 'Authentication');
   if (typeof token.access_token !== 'string' || !token.access_token || token.token_type !== 'Bearer') {
     throw new Error('Authentication: missing bearer token');
