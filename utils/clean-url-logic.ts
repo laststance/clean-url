@@ -25,6 +25,7 @@ const TRACKING_PARAM_PATTERNS = [
   // Ad platform trackers
   'gclid',      // Google Click ID
   'yclid',      // Yandex Click ID
+  'ysclid',     // Yandex Search Click ID
   'dclid',      // DoubleClick Click ID
   'msclkid',    // Microsoft Click ID
   'gad_source', // Google Ads source
@@ -77,9 +78,12 @@ const TRACKING_PARAM_PATTERNS = [
 ];
 
 /**
- * Validates if a string is a proper URL
- * @param {string} urlString - The URL string to validate
- * @returns {boolean} True if valid URL, false otherwise
+ * Checks that a string parses as a URL. Called by {@link cleanUrl} before it reads parameters.
+ * @param urlString - The URL string to validate.
+ * @returns `true` when the string is a valid absolute URL, otherwise `false`.
+ * @example
+ * isValidUrl('https://example.com') // => true
+ * isValidUrl('not a url') // => false
  */
 function isValidUrl(urlString: string): boolean {
   try {
@@ -227,7 +231,7 @@ function cleanUrl(originalUrl: string): CleanUrlResult {
     const url = new URL(trimmedUrl);
     const originalParams = new URLSearchParams(url.search);
     const cleanedParams = new URLSearchParams();
-    const removedParams = [];
+    const removedParams: RemovedParam[] = [];
 
     // Check each parameter against tracking patterns
     for (const [key, value] of originalParams.entries()) {
@@ -299,9 +303,12 @@ function cleanUrl(originalUrl: string): CleanUrlResult {
 }
 
 /**
- * Batch clean multiple URLs
- * @param {string[]} urls - Array of URL strings to clean
- * @returns {Object[]} Array of cleaning results
+ * Cleans several URLs in one call with {@link cleanUrl}.
+ * @param urls - URL strings to clean.
+ * @returns One {@link CleanUrlResult} per URL, in the same order.
+ * @throws When the input is not an array.
+ * @example
+ * cleanUrls(['https://example.com/?fbclid=1'])[0].cleanedUrl // => 'https://example.com/'
  */
 function cleanUrls(urls: string[]): CleanUrlResult[] {
   if (!Array.isArray(urls)) {
@@ -312,9 +319,11 @@ function cleanUrls(urls: string[]): CleanUrlResult[] {
 }
 
 /**
- * Get statistics about tracking parameters in a URL
- * @param {string} url - The URL to analyze
- * @returns {AnalyzeUrlResult} Analysis results
+ * Cleans a URL and groups the removed parameters by category. Called by the popup and the badge update.
+ * @param url - The URL to analyze.
+ * @returns The {@link cleanUrl} result plus parameters and totals per category; all empty for an invalid URL.
+ * @example
+ * analyzeUrl('https://example.com/?gclid=1').summary.ads // => 1
  */
 function analyzeUrl(url: string): AnalyzeUrlResult {
   const result = cleanUrl(url);
@@ -343,14 +352,7 @@ function analyzeUrl(url: string): AnalyzeUrlResult {
   }
 
   // Categorize removed parameters
-  const categories: {
-    utm: Array<{ key: string; value: string }>;
-    social: Array<{ key: string; value: string }>;
-    ads: Array<{ key: string; value: string }>;
-    affiliate: Array<{ key: string; value: string }>;
-    email: Array<{ key: string; value: string }>;
-    analytics: Array<{ key: string; value: string }>;
-  } = {
+  const categories: AnalyzeUrlResult['categories'] = {
     utm: [],
     social: [],
     ads: [],
@@ -366,7 +368,7 @@ function analyzeUrl(url: string): AnalyzeUrlResult {
       categories.utm.push({ key, value });
     } else if (['fbclid', 'igshid', 'ttclid', 'tiktok_r', 'li_fat_id', 'mkt_tok', 'trk'].includes(paramLower)) {
       categories.social.push({ key, value });
-    } else if (['gclid', 'yclid', 'dclid', 'msclkid', 'gad_source', 'gad_campaignid', 'gbraid', 'utm_ad', 'matchtype', 'campaign_id', 'ad_id'].includes(paramLower)) {
+    } else if (['gclid', 'yclid', 'ysclid', 'dclid', 'msclkid', 'gad_source', 'gad_campaignid', 'gbraid', 'utm_ad', 'matchtype', 'campaign_id', 'ad_id'].includes(paramLower)) {
       categories.ads.push({ key, value });
     } else if (['ref', 'referral', 'referrer', 'affiliate_id', 'afid', 'click_id', 'clickid', 'subid', 'sub_id', 'partner_id', 'sr_share', 'tag', 'linkcode', 'linkid', 'ascsubtag', 'camp', 'creative', 'pd_rd_i', 'pd_rd_r', 'pd_rd_w', 'pd_rd_wg'].includes(paramLower)) {
       categories.affiliate.push({ key, value });

@@ -14,6 +14,7 @@ A privacy-focused Chrome extension that removes tracking parameters from URLs wi
 - **Comprehensive Tracking Removal**: Removes 25+ types of tracking parameters
 - **Visual Feedback**: Shows badge with tracking parameter count
 - **Copy to Clipboard**: Easily copy cleaned URLs
+- **Copy Markdown Link**: Copy the page as `[title](url)`; GitHub pull request, issue, and discussion titles drop the author, number, and repository
 - **Privacy First**: All processing happens locally - no data collection
 - **Real-time Analysis**: Instantly see what tracking parameters are found
 - **TypeScript**: Fully type-safe codebase with excellent IDE support
@@ -35,6 +36,7 @@ A privacy-focused Chrome extension that removes tracking parameters from URLs wi
 ### Ad Platform Trackers
 - `gclid` (Google Click ID)
 - `yclid` (Yandex Click ID)
+- `ysclid` (Yandex Search Click ID)
 - `dclid` (DoubleClick Click ID)
 - `msclkid` (Microsoft Click ID)
 - `gad_source`, `gad_campaignid`, `gbraid` (Google Ads)
@@ -96,7 +98,8 @@ A privacy-focused Chrome extension that removes tracking parameters from URLs wi
 
 ### Context Menu
 1. Right-click on any link
-2. Select "Clean this link" to copy a cleaned version
+2. Select "Clean this link" to open the cleaned link in a new tab
+3. A `0` badge on the extension icon means there was nothing to remove
 
 ## 🛡️ Privacy & Security
 

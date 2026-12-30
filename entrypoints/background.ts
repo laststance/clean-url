@@ -8,6 +8,9 @@ declare const defineBackground: any;
 import { cleanUrl, analyzeUrl } from '../utils/clean-url-logic';
 import { BADGE } from '../utils/config';
 
+// Pending badge update per tab, so repeated tab events restart one timer
+const badgeUpdateTimers = new Map<number, ReturnType<typeof setTimeout>>();
+
 export default defineBackground({
   main: () => {
     console.log('Clean URL background service worker initialized');
@@ -32,6 +35,11 @@ export default defineBackground({
     // Tab activation - update badge when switching tabs
     chrome.tabs.onActivated.addListener((activeInfo) => {
       handleTabActivation(activeInfo);
+    });
+
+    // Tab closed - drop its pending badge update
+    chrome.tabs.onRemoved.addListener((tabId) => {
+      cancelBadgeUpdate(tabId);
     });
 
     // Action click - optional fallback if popup fails
@@ -59,6 +67,12 @@ export default defineBackground({
   }
 });
 
+/**
+ * Registers the two right-click menu items. Called each time the service worker starts.
+ * @returns Nothing; Chrome creates the items asynchronously.
+ * @example
+ * setupContextMenus() // menu shows 'Open with cleaned URL' and 'Clean this link'
+ */
 function setupContextMenus(): void {
   try {
     // Remove existing context menus first (in case of reload)
@@ -83,6 +97,13 @@ function setupContextMenus(): void {
   }
 }
 
+/**
+ * Logs the install or update and fills every tab badge. Called by `chrome.runtime.onInstalled`.
+ * @param details - Install reason and, after an update, the previous version.
+ * @returns Nothing; badge updates run asynchronously.
+ * @example
+ * handleInstallation({ reason: 'install' }) // shows the welcome message
+ */
 function handleInstallation(details: chrome.runtime.InstalledDetails): void {
   console.log('Clean URL extension installed:', details.reason);
 
@@ -98,33 +119,55 @@ function handleInstallation(details: chrome.runtime.InstalledDetails): void {
   updateAllTabBadges();
 }
 
+/**
+ * Fills every tab badge when the browser starts. Called by `chrome.runtime.onStartup`.
+ * @returns Nothing; badge updates run asynchronously.
+ * @example
+ * handleStartup() // restored tabs show their tracking parameter count
+ */
 function handleStartup(): void {
   console.log('Clean URL extension started');
   updateAllTabBadges();
 }
 
-async function handleTabUpdate(
+/**
+ * Requests a badge update once a page finishes loading. Called by `chrome.tabs.onUpdated`.
+ * @param tabId - Tab that changed.
+ * @param changeInfo - Changed fields; only `status: 'complete'` matters here.
+ * @param tab - Tab state after the change.
+ * @returns Nothing; the badge changes after {@link BADGE}.UPDATE_DELAY_MS.
+ * @example
+ * handleTabUpdate(1, { status: 'complete' }, tab) // schedules one badge update
+ */
+function handleTabUpdate(
   tabId: number,
   changeInfo: Parameters<Parameters<typeof chrome.tabs.onUpdated.addListener>[0]>[1],
   tab: chrome.tabs.Tab
-): Promise<void> {
+): void {
   // Only process when URL changes and is complete
   if (changeInfo.status === 'complete' && tab.url) {
-    await updateTabBadge(tabId, tab.url);
+    scheduleBadgeUpdate(tabId);
   }
 }
 
-async function handleTabActivation(activeInfo: Parameters<Parameters<typeof chrome.tabs.onActivated.addListener>[0]>[0]): Promise<void> {
-  try {
-    const tab = await chrome.tabs.get(activeInfo.tabId);
-    if (tab.url) {
-      await updateTabBadge(activeInfo.tabId, tab.url);
-    }
-  } catch (error) {
-    console.error('Error handling tab activation:', error);
-  }
+/**
+ * Requests a badge update for the tab the user switched to. Called by `chrome.tabs.onActivated`.
+ * @param activeInfo - ID of the newly active tab.
+ * @returns Nothing; the badge changes after {@link BADGE}.UPDATE_DELAY_MS.
+ * @example
+ * handleTabActivation({ tabId: 1, windowId: 1 }) // schedules one badge update
+ */
+function handleTabActivation(activeInfo: Parameters<Parameters<typeof chrome.tabs.onActivated.addListener>[0]>[0]): void {
+  scheduleBadgeUpdate(activeInfo.tabId);
 }
 
+/**
+ * Cleans the tab directly when no popup opens. Called by `chrome.action.onClicked`.
+ * @param tab - Tab that was active on the click.
+ * @returns Promise that resolves after navigation or a "nothing to remove" message.
+ * @example
+ * await handleActionClick(tab) // tab moves to its cleaned URL
+ */
 async function handleActionClick(tab: chrome.tabs.Tab): Promise<void> {
   // Fallback: if popup doesn't open, try to clean URL directly
   console.log('Action clicked, attempting direct URL cleaning');
@@ -151,6 +194,14 @@ async function handleActionClick(tab: chrome.tabs.Tab): Promise<void> {
   }
 }
 
+/**
+ * Routes a right-click menu choice to the matching cleaner. Called by `chrome.contextMenus.onClicked`.
+ * @param info - Clicked menu item and, for links, the link URL.
+ * @param tab - Tab that holds the clicked page; Chrome can omit it.
+ * @returns Promise that resolves after the cleaner finishes.
+ * @example
+ * await handleContextMenuClick({ menuItemId: 'clean-link-url', linkUrl }, tab) // opens the cleaned link in a new tab
+ */
 async function handleContextMenuClick(
   info: chrome.contextMenus.OnClickData,
   tab?: chrome.tabs.Tab
@@ -159,7 +210,7 @@ async function handleContextMenuClick(
 
   // Handle "Clean this link" - opens cleaned URL in NEW tab
   if (info.menuItemId === 'clean-link-url' && info.linkUrl) {
-    await cleanUrlFromContextWithNavigate(info.linkUrl);
+    await cleanUrlFromContextWithNavigate(info.linkUrl, tab?.id);
     return;
   }
 
@@ -191,6 +242,14 @@ async function handleContextMenuClick(
   console.log('No URL to clean or unrecognized menu item');
 }
 
+/**
+ * Moves the current tab to its cleaned URL. Called by {@link handleContextMenuClick} for "Open with cleaned URL".
+ * @param url - URL to clean.
+ * @param tab - Tab to navigate, or to mark with a "0" badge when nothing changes.
+ * @returns Promise that resolves after navigation or feedback.
+ * @example
+ * await cleanUrlFromContext('https://example.com/?fbclid=1', tab) // tab opens https://example.com/
+ */
 async function cleanUrlFromContext(url: string, tab: chrome.tabs.Tab): Promise<void> {
   const result = cleanUrl(url);
 
@@ -216,6 +275,7 @@ async function cleanUrlFromContext(url: string, tab: chrome.tabs.Tab): Promise<v
       );
     }
   } else {
+    await showNoChangesBadge(tab.id);
     showNotification(
       'Clean URL',
       'No tracking parameters found in this URL'
@@ -223,14 +283,16 @@ async function cleanUrlFromContext(url: string, tab: chrome.tabs.Tab): Promise<v
   }
 }
 
-
 /**
  * Clean URL from context menu and open in a NEW tab.
  * Used for "Clean this link" action where user expects new tab behavior.
  * @param url - The URL to clean (typically a link's href)
+ * @param sourceTabId - Tab that holds the link; shows a "0" badge when nothing changes
  * @returns Promise that resolves when new tab is created
+ * @example
+ * await cleanUrlFromContextWithNavigate('https://example.com/?fbclid=1', 1) // new tab opens https://example.com/
  */
-async function cleanUrlFromContextWithNavigate(url: string): Promise<void> {
+async function cleanUrlFromContextWithNavigate(url: string, sourceTabId?: number): Promise<void> {
   const result = cleanUrl(url);
 
   if (result.success && result.hasChanges && result.cleanedUrl) {
@@ -253,6 +315,7 @@ async function cleanUrlFromContextWithNavigate(url: string): Promise<void> {
       );
     }
   } else {
+    await showNoChangesBadge(sourceTabId);
     showNotification(
       'Clean URL',
       'No tracking parameters found in this URL'
@@ -260,6 +323,70 @@ async function cleanUrlFromContextWithNavigate(url: string): Promise<void> {
   }
 }
 
+/**
+ * Shows a brief "0" badge so a right-click action with nothing to remove still gives feedback. Called by {@link cleanUrlFromContext} and {@link cleanUrlFromContextWithNavigate}.
+ * @param tabId - Tab where the user clicked; Chrome can omit it.
+ * @returns Promise that resolves once the badge shows; the normal badge returns after {@link BADGE}.NO_CHANGES_DURATION_MS.
+ * @example
+ * await showNoChangesBadge(1) // badge: '0', then the normal badge
+ */
+async function showNoChangesBadge(tabId?: number): Promise<void> {
+  // Without a tab there is no badge to change
+  if (tabId === undefined) {
+    return;
+  }
+
+  await setBadge(tabId, '0');
+  scheduleBadgeUpdate(tabId, BADGE.NO_CHANGES_DURATION_MS);
+}
+
+/**
+ * Drops a tab's pending badge update. Called before a new one starts and when the tab closes.
+ * @param tabId - Tab whose timer should stop.
+ * @returns Nothing; a tab without a timer is ignored.
+ * @example
+ * cancelBadgeUpdate(1) // tab 1 has no pending update
+ */
+function cancelBadgeUpdate(tabId: number): void {
+  clearTimeout(badgeUpdateTimers.get(tabId));
+  badgeUpdateTimers.delete(tabId);
+}
+
+/**
+ * Debounces badge updates per tab, so rapid switching or loading causes one update. Called by {@link handleTabUpdate}, {@link handleTabActivation}, and {@link showNoChangesBadge}.
+ * @param tabId - Tab to update.
+ * @param delayMs - Wait after the last request; defaults to {@link BADGE}.UPDATE_DELAY_MS.
+ * @returns Nothing; the update reads the tab's URL when the timer ends.
+ * @example
+ * scheduleBadgeUpdate(1)
+ * scheduleBadgeUpdate(1) // still one update for tab 1
+ */
+function scheduleBadgeUpdate(tabId: number, delayMs: number = BADGE.UPDATE_DELAY_MS): void {
+  cancelBadgeUpdate(tabId);
+
+  badgeUpdateTimers.set(tabId, setTimeout(async () => {
+    badgeUpdateTimers.delete(tabId);
+
+    try {
+      // Read the URL now, since the tab may have moved on during the wait
+      const tab = await chrome.tabs.get(tabId);
+      if (tab.url) {
+        await updateTabBadge(tabId, tab.url);
+      }
+    } catch (error) {
+      console.error('Error updating scheduled tab badge:', error);
+    }
+  }, delayMs));
+}
+
+/**
+ * Shows how many tracking parameters a tab's URL has. Called by {@link scheduleBadgeUpdate} and {@link updateAllTabBadges}.
+ * @param tabId - Tab to update.
+ * @param url - The tab's current URL.
+ * @returns Promise that resolves once the badge is set, or cleared when the count is zero.
+ * @example
+ * await updateTabBadge(1, 'https://example.com/?fbclid=1') // badge: '1'
+ */
 async function updateTabBadge(tabId: number, url: string): Promise<void> {
   if (!url || (!url.startsWith('http://') && !url.startsWith('https://'))) {
     // Clear badge for non-web pages
@@ -282,6 +409,12 @@ async function updateTabBadge(tabId: number, url: string): Promise<void> {
   }
 }
 
+/**
+ * Updates every open tab's badge. Called by {@link handleInstallation} and {@link handleStartup}.
+ * @returns Promise that resolves after the last tab.
+ * @example
+ * await updateAllTabBadges() // every tab shows its own count
+ */
 async function updateAllTabBadges(): Promise<void> {
   try {
     const tabs = await chrome.tabs.query({});
@@ -296,6 +429,15 @@ async function updateAllTabBadges(): Promise<void> {
   }
 }
 
+/**
+ * Writes badge text and color through the Chrome API. Called by {@link updateTabBadge} and {@link showNoChangesBadge}.
+ * @param tabId - Tab that shows the badge.
+ * @param text - Badge text; an empty string clears it.
+ * @param backgroundColor - Badge color, used only when there is text.
+ * @returns Promise that resolves once Chrome applies the badge.
+ * @example
+ * await setBadge(1, '3', '#e53e3e') // red badge: '3'
+ */
 async function setBadge(tabId: number, text: string, backgroundColor: string = BADGE.DEFAULT_COLOR): Promise<void> {
   try {
     await chrome.action.setBadgeText({
@@ -314,6 +456,12 @@ async function setBadge(tabId: number, text: string, backgroundColor: string = B
   }
 }
 
+/**
+ * Announces a first install. Called by {@link handleInstallation}.
+ * @returns Nothing.
+ * @example
+ * showWelcomeNotification() // logs the welcome message
+ */
 function showWelcomeNotification(): void {
   showNotification(
     'Clean URL Extension Installed!',
@@ -321,6 +469,14 @@ function showWelcomeNotification(): void {
   );
 }
 
+/**
+ * Logs a message, since the extension has no `notifications` permission. Called by the install, click, and menu handlers.
+ * @param title - Short heading.
+ * @param message - Message body.
+ * @returns Nothing.
+ * @example
+ * showNotification('URL Cleaned!', 'Removed 2 tracking parameters')
+ */
 function showNotification(title: string, message: string): void {
   // Note: Chrome extensions need the "notifications" permission to show notifications
   // For now, we'll just log to console. Add notifications permission to manifest if needed.
@@ -337,6 +493,13 @@ function showNotification(title: string, message: string): void {
   */
 }
 
+/**
+ * Stores a cleaned URL in `chrome.storage`, since a service worker has no clipboard. Called after a right-click clean.
+ * @param text - Cleaned URL.
+ * @returns Promise that resolves once stored.
+ * @example
+ * await copyToClipboard('https://example.com/')
+ */
 async function copyToClipboard(text: string): Promise<void> {
   // Service workers can't directly access clipboard API
   // We'll store it in chrome.storage for the popup to access
@@ -350,7 +513,13 @@ async function copyToClipboard(text: string): Promise<void> {
   }
 }
 
-// Utility method to get tracking parameter count for a URL
+/**
+ * Counts a URL's tracking parameters. Called for the `getTrackingCount` runtime message.
+ * @param url - URL to count.
+ * @returns The count, or `0` for an invalid URL.
+ * @example
+ * getTrackingParamCount('https://example.com/?fbclid=1') // => 1
+ */
 function getTrackingParamCount(url: string): number {
   try {
     const result = analyzeUrl(url);

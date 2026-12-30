@@ -11,6 +11,11 @@ import { formatMarkdownLink } from '../../utils/format-markdown-link';
 const manifest = chrome.runtime.getManifest();
 const APP_VERSION = manifest.version;
 
+/**
+ * Runs the popup: reads the active tab, shows what cleaning removes, and handles copy and apply. Created once on `DOMContentLoaded`.
+ * @example
+ * new CleanUrlPopup()
+ */
 class CleanUrlPopup {
   currentTab: chrome.tabs.Tab | null = null;
   cleaningResult: AnalyzeUrlResult | null = null;
@@ -20,6 +25,12 @@ class CleanUrlPopup {
     this.init();
   }
 
+  /**
+   * Prepares the popup, then loads the active tab. Called by the constructor.
+   * @returns Promise that resolves once the tab's result shows.
+   * @example
+   * await popup.init()
+   */
   async init(): Promise<void> {
     this.cacheElements();
     this.attachEventListeners();
@@ -28,7 +39,10 @@ class CleanUrlPopup {
   }
 
   /**
-   * Sets the version number in the footer from the manifest
+   * Sets the version number in the footer from the manifest. Called by {@link CleanUrlPopup.init}.
+   * @returns Nothing.
+   * @example
+   * popup.setVersion() // footer: 'v1.3.0'
    */
   setVersion(): void {
     const versionElement = document.getElementById('app-version');
@@ -37,6 +51,12 @@ class CleanUrlPopup {
     }
   }
 
+  /**
+   * Looks up every popup element once. Called by {@link CleanUrlPopup.init} before anything renders.
+   * @returns Nothing; fills `elements`.
+   * @example
+   * popup.cacheElements()
+   */
   cacheElements(): void {
     this.elements = {
       loadingState: document.getElementById('loading-state')!,
@@ -62,6 +82,12 @@ class CleanUrlPopup {
     };
   }
 
+  /**
+   * Connects buttons and footer links to their actions. Called by {@link CleanUrlPopup.init}.
+   * @returns Nothing.
+   * @example
+   * popup.attachEventListeners()
+   */
   attachEventListeners(): void {
     // Copy buttons
     this.elements.copyMarkdownLink.addEventListener('click', () => {
@@ -91,6 +117,7 @@ class CleanUrlPopup {
 
   /**
    * Copies the current tab as Markdown via {@link formatMarkdownLink}. Triggered by the Current URL copy button.
+   * @returns Nothing; a toast reports the result.
    * @example
    * this.copyMarkdownLink() // clipboard: '[Example Domain](https://example.com/)'
    */
@@ -106,6 +133,12 @@ class CleanUrlPopup {
     this.copyToClipboard(formatMarkdownLink(title, url), 'Markdown link copied!');
   }
 
+  /**
+   * Finds the active tab and analyzes its URL. Called by {@link CleanUrlPopup.init}.
+   * @returns Promise that resolves once the result or an error shows.
+   * @example
+   * await popup.loadCurrentTab()
+   */
   async loadCurrentTab(): Promise<void> {
     try {
       // Get the current active tab
@@ -125,6 +158,13 @@ class CleanUrlPopup {
     }
   }
 
+  /**
+   * Cleans the tab's URL and renders the result. Called by {@link CleanUrlPopup.loadCurrentTab}.
+   * @param url - The active tab's URL.
+   * @returns Nothing; stores the result in `cleaningResult`.
+   * @example
+   * popup.analyzeUrl('https://example.com/?fbclid=1')
+   */
   analyzeUrl(url: string): void {
     try {
       // Use the URL cleaning logic (now using standard ES module import)
@@ -139,6 +179,12 @@ class CleanUrlPopup {
     }
   }
 
+  /**
+   * Picks the success, no-changes, or error view. Called by {@link CleanUrlPopup.analyzeUrl}.
+   * @returns Nothing.
+   * @example
+   * popup.displayResults()
+   */
   displayResults(): void {
     // Show original URL
     this.elements.originalUrl.textContent = this.truncate(this.currentTab!.url ?? '', UI.TRUNCATE.URL_MAX_LENGTH, 'url');
@@ -160,6 +206,12 @@ class CleanUrlPopup {
     }
   }
 
+  /**
+   * Shows the cleaned URL and what was removed. Called by {@link CleanUrlPopup.displayResults}.
+   * @returns Nothing.
+   * @example
+   * popup.showSuccessState()
+   */
   showSuccessState(): void {
     const result = this.cleaningResult;
 
@@ -191,12 +243,25 @@ class CleanUrlPopup {
     this.elements.errorState.style.display = 'none';
   }
 
+  /**
+   * Shows that the URL is already clean. Called by {@link CleanUrlPopup.displayResults}.
+   * @returns Nothing.
+   * @example
+   * popup.showNoChangesState()
+   */
   showNoChangesState(): void {
     this.elements.successState.style.display = 'none';
     this.elements.noChangesState.style.display = 'block';
     this.elements.errorState.style.display = 'none';
   }
 
+  /**
+   * Replaces the result with an error message. Called when the tab or its URL cannot be read.
+   * @param message - Text for the user.
+   * @returns Nothing.
+   * @example
+   * popup.showError('Failed to analyze URL')
+   */
   showError(message: string): void {
     this.hideLoading();
     this.elements.errorMessage.textContent = message;
@@ -213,7 +278,7 @@ class CleanUrlPopup {
    * @example
    * popup.populateRemovedParams([{ key: 'utm_source', value: 'newsletter' }]);
    */
-  populateRemovedParams(removedParams: Array<{ key: string; value: string }>): void {
+  populateRemovedParams(removedParams: AnalyzeUrlResult['removedParams']): void {
     // Hide the details when the cleanup removed no parameters.
     if (!removedParams || removedParams.length === 0) {
       this.elements.removedParamsDetails.style.display = 'none';
@@ -243,7 +308,7 @@ class CleanUrlPopup {
    * @example
    * popup.showStatistics({ utm: 1, social: 0, ads: 0, affiliate: 0, email: 0, analytics: 0 });
    */
-  showStatistics(summary: { utm: number; social: number; ads: number; affiliate: number; email: number; analytics: number }): void {
+  showStatistics(summary: AnalyzeUrlResult['summary']): void {
     const stats = [
       { label: 'UTM', count: summary.utm },
       { label: 'Social', count: summary.social },
@@ -271,6 +336,12 @@ class CleanUrlPopup {
     this.elements.statsSection.style.display = 'block';
   }
 
+  /**
+   * Moves the tab to the cleaned URL, then closes the popup. Triggered by the Apply Cleaned URL button.
+   * @returns Promise that resolves after navigation starts or an error toast shows.
+   * @example
+   * await popup.applyCleanedUrl()
+   */
   async applyCleanedUrl(): Promise<void> {
     if (!this.cleaningResult || !this.cleaningResult.cleanedUrl) {
       this.showToast('No cleaned URL to apply', 'error');
@@ -301,6 +372,14 @@ class CleanUrlPopup {
     }
   }
 
+  /**
+   * Copies text and shows a toast. Called by both copy buttons.
+   * @param text - Text to copy.
+   * @param successMessage - Toast text after a successful copy.
+   * @returns Promise that resolves after the copy attempt.
+   * @example
+   * await popup.copyToClipboard('https://example.com/', 'Cleaned URL copied!')
+   */
   async copyToClipboard(text: string, successMessage: string = 'Copied to clipboard!'): Promise<void> {
     try {
       await navigator.clipboard.writeText(text);
@@ -325,6 +404,14 @@ class CleanUrlPopup {
     }
   }
 
+  /**
+   * Shows a short message that removes itself. Called after copy and apply actions.
+   * @param message - Toast text.
+   * @param type - Toast style.
+   * @returns Nothing.
+   * @example
+   * popup.showToast('Markdown link copied!', 'success')
+   */
   showToast(message: string, type: 'info' | 'success' | 'error' = 'info'): void {
     const toast = document.createElement('div');
     toast.className = `toast ${type}`;
@@ -340,12 +427,27 @@ class CleanUrlPopup {
     }, UI.TIMING.TOAST_DURATION);
   }
 
+  /**
+   * Swaps the loading view for the main content. Called once a result or an error is ready.
+   * @returns Nothing.
+   * @example
+   * popup.hideLoading()
+   */
   hideLoading(): void {
     this.elements.loadingState.style.display = 'none';
     this.elements.mainContent.style.display = 'block';
   }
 
-  truncate(text: string, maxLength: number, type ='text'){
+  /**
+   * Shortens long text so it fits the popup. Called for URLs and removed parameter values.
+   * @param text - Text to shorten.
+   * @param maxLength - Longest text kept as is.
+   * @param type - `'url'` keeps both ends; `'text'` keeps the start.
+   * @returns The text, shortened with `...` when it is too long.
+   * @example
+   * popup.truncate('abcdef', 3) // => 'abc...'
+   */
+  truncate(text: string, maxLength: number, type: 'text' | 'url' = 'text'): string {
     if(!text ||text.length <= maxLength) return text;
 
     if(type === 'url'){
@@ -356,18 +458,24 @@ class CleanUrlPopup {
     return text.substring(0, maxLength) + '...';
   }
 
-  escapeHtml(text: string): string {
-    const div = document.createElement('div');
-    div.textContent = text;
-    return div.innerHTML;
-  }
-
+  /**
+   * Opens the privacy policy in a new tab. Triggered by the footer link.
+   * @returns Nothing.
+   * @example
+   * popup.openPrivacyPolicy()
+   */
   openPrivacyPolicy(): void {
     chrome.tabs.create({
       url: URLS.PRIVACY_POLICY
     });
   }
 
+  /**
+   * Opens the README in a new tab. Triggered by the footer link.
+   * @returns Nothing.
+   * @example
+   * popup.openHelp()
+   */
   openHelp(): void {
     chrome.tabs.create({
       url: URLS.HELP
