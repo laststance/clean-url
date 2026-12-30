@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- Count tracking parameters in the URL hash, such as `#utm_source=google`, so the popup, badge, and right-click menu offer the cleaned URL (#29).
+
 ## [1.3.0] - 2026-12-30
 
 ### Added

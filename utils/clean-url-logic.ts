@@ -95,19 +95,50 @@ function isValidUrl(urlString: string): boolean {
 }
 
 /**
+ * Separates trackers from working parameters, so the query and the hash follow the same rules. Called by {@link cleanUrl} and {@link cleanHashFragment}.
+ * @param params - Parsed parameters from a URL query or hash.
+ * @returns The parameters to keep, and the removed trackers in their original order.
+ * @example
+ * splitTrackingParams(new URLSearchParams('utm_source=google&page=2'))
+ * // => { cleanedParams: 'page=2', removedParams: [{ key: 'utm_source', value: 'google' }] }
+ */
+function splitTrackingParams(params: URLSearchParams): { cleanedParams: URLSearchParams; removedParams: RemovedParam[] } {
+  const cleanedParams = new URLSearchParams();
+  const removedParams: RemovedParam[] = [];
+
+  // Check each parameter against tracking patterns
+  for (const [key, value] of params.entries()) {
+    const paramLower = key.toLowerCase();
+    // Include all UTM fields, including vendor-specific names and casing.
+    const isTrackingParam = paramLower.startsWith('utm_') || TRACKING_PARAM_PATTERNS.some(pattern =>
+      paramLower === pattern.toLowerCase()
+    );
+
+    if (isTrackingParam) {
+      removedParams.push({ key, value });
+    } else {
+      // Keep non-tracking parameters
+      cleanedParams.append(key, value);
+    }
+  }
+
+  return { cleanedParams, removedParams };
+}
+
+/**
  * Cleans tracking parameters from a URL hash fragment
  * Called by {@link cleanUrl} when a URL contains a hash, including encoded UTM fields.
  *
  * @param hashContent - The hash content without the # prefix
- * @returns Cleaned hash content or null if the entire hash should be removed
+ * @returns The hash to keep, or `null` when nothing remains, plus the trackers removed from it
  * @example
- * cleanHashFragment('section-1') // => 'section-1' (normal anchor preserved)
- * cleanHashFragment('utm_source%3Dgoogle') // => null (tracking-only hash removed)
- * cleanHashFragment('utm_source%3Dgoogle%26page%3D1') // => 'page=1' (tracking removed, non-tracking kept)
+ * cleanHashFragment('section-1') // => { cleanedHash: 'section-1', removedParams: [] }
+ * cleanHashFragment('utm_source%3Dgoogle') // => { cleanedHash: null, removedParams: [{ key: 'utm_source', value: 'google' }] }
+ * cleanHashFragment('utm_source%3Dgoogle%26page%3D1') // => { cleanedHash: 'page=1', removedParams: [{ key: 'utm_source', value: 'google' }] }
  */
-function cleanHashFragment(hashContent: string): string | null {
+function cleanHashFragment(hashContent: string): CleanHashResult {
   if (!hashContent) {
-    return null;
+    return { cleanedHash: null, removedParams: [] };
   }
 
   // Try to decode and check if it looks like URL-encoded query parameters
@@ -116,12 +147,12 @@ function cleanHashFragment(hashContent: string): string | null {
     decodedHash = decodeURIComponent(hashContent);
   } catch {
     // If decoding fails, preserve the original hash as-is
-    return hashContent;
+    return { cleanedHash: hashContent, removedParams: [] };
   }
 
   // SPA routing paths (starting with /) should be preserved as-is
   if (decodedHash.startsWith('/')) {
-    return hashContent;
+    return { cleanedHash: hashContent, removedParams: [] };
   }
 
   // Check for specific malformed tracking data patterns (complex campaign hashes)
@@ -132,7 +163,7 @@ function cleanHashFragment(hashContent: string): string | null {
                                      /^\d+:/.test(decodedHash);
 
   if (looksLikeMalformedTracking) {
-    return null;
+    return { cleanedHash: null, removedParams: [] };
   }
 
   // Check if the decoded hash looks like pure query parameters
@@ -142,46 +173,29 @@ function cleanHashFragment(hashContent: string): string | null {
 
   // If it looks like "anchor?params" format (SPA/hash routing), preserve as-is
   if (startsWithPathLikeContent) {
-    return hashContent;
+    return { cleanedHash: hashContent, removedParams: [] };
   }
 
   if (!hasQueryParamStructure) {
     // No query params structure - preserve as normal anchor
-    return hashContent;
+    return { cleanedHash: hashContent, removedParams: [] };
   }
 
   // At this point, we have query param structure. Check if ALL first-level keys are tracking params.
   // Parse as query parameters and filter out tracking params
   try {
-    const hashParams = new URLSearchParams(decodedHash);
-    const cleanedHashParams = new URLSearchParams();
-    let hasAnyTrackingParam = false;
-
-    for (const [key, value] of hashParams.entries()) {
-      const paramLower = key.toLowerCase();
-      // Include vendor-specific UTM fields such as utm_campaignId.
-      const isTrackingParam = paramLower.startsWith('utm_') || TRACKING_PARAM_PATTERNS.some(pattern =>
-        paramLower === pattern.toLowerCase()
-      );
-
-      if (isTrackingParam) {
-        hasAnyTrackingParam = true;
-      } else {
-        cleanedHashParams.append(key, value);
-      }
-    }
+    const { cleanedParams, removedParams } = splitTrackingParams(new URLSearchParams(decodedHash));
 
     // If no tracking params found, preserve original hash
-    if (!hasAnyTrackingParam) {
-      return hashContent;
+    if (removedParams.length === 0) {
+      return { cleanedHash: hashContent, removedParams: [] };
     }
 
     // If all params were tracking params, remove the hash entirely
-    const cleanedString = cleanedHashParams.toString();
-    return cleanedString ? cleanedString : null;
+    return { cleanedHash: cleanedParams.toString() || null, removedParams };
   } catch {
     // If parsing fails, preserve the original hash
-    return hashContent;
+    return { cleanedHash: hashContent, removedParams: [] };
   }
 }
 
@@ -229,26 +243,7 @@ function cleanUrl(originalUrl: string): CleanUrlResult {
 
   try {
     const url = new URL(trimmedUrl);
-    const originalParams = new URLSearchParams(url.search);
-    const cleanedParams = new URLSearchParams();
-    const removedParams: RemovedParam[] = [];
-
-    // Check each parameter against tracking patterns
-    for (const [key, value] of originalParams.entries()) {
-      const paramLower = key.toLowerCase();
-      
-      // Include all UTM fields, including vendor-specific names and casing.
-      const isTrackingParam = paramLower.startsWith('utm_') || TRACKING_PARAM_PATTERNS.some(pattern =>
-        paramLower === pattern.toLowerCase()
-      );
-
-      if (isTrackingParam) {
-        removedParams.push({ key, value });
-      } else {
-        // Keep non-tracking parameters
-        cleanedParams.append(key, value);
-      }
-    }
+    const { cleanedParams, removedParams } = splitTrackingParams(new URLSearchParams(url.search));
 
     // Construct cleaned URL
     const cleanedUrl = new URL(url.origin + url.pathname);
@@ -264,12 +259,12 @@ function cleanUrl(originalUrl: string): CleanUrlResult {
       // Claude docs email links use this marker without a matching page anchor.
       const isClaudeEmailMarker = url.hostname === 'platform.claude.com' &&
         url.pathname.startsWith('/docs/') && hashContent === 'ctaButton';
-      const cleanedHash = isClaudeEmailMarker ? null : cleanHashFragment(hashContent);
+      const { cleanedHash, removedParams: removedHashParams } = isClaudeEmailMarker
+        ? { cleanedHash: null, removedParams: [{ key: url.hash, value: '' }] }
+        : cleanHashFragment(hashContent);
 
-      // Count marker-only changes so the popup and badge offer URL cleaning.
-      if (isClaudeEmailMarker) {
-        removedParams.push({ key: url.hash, value: '' });
-      }
+      // Count hash trackers so the popup, badge, and right-click menu offer URL cleaning.
+      removedParams.push(...removedHashParams);
 
       if (cleanedHash) {
         cleanedUrl.hash = '#' + cleanedHash;
@@ -397,6 +392,11 @@ function analyzeUrl(url: string): AnalyzeUrlResult {
 export interface RemovedParam {
   key: string;
   value: string;
+}
+
+export interface CleanHashResult {
+  cleanedHash: string | null;
+  removedParams: RemovedParam[];
 }
 
 export interface CleanUrlResult {

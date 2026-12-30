@@ -201,7 +201,7 @@ describe('Clean URL Logic', () => {
         const hash = 'utm_campaignId%3D123%26UTM_MessageId%3D456%26page%3D2';
 
         // Act
-        const result = cleanHashFragment(hash);
+        const { cleanedHash: result } = cleanHashFragment(hash);
 
         // Assert
         expect(result).toBe('page=2');
@@ -670,6 +670,50 @@ describe('Clean URL Logic', () => {
   // Hash Fragment Edge Cases
   // ============================================================================
   describe('Hash Fragment Edge Cases', () => {
+    test('URL with trackers only in the hash is reported as changed', () => {
+      // Arrange
+      const url = 'https://example.com/article#utm_source=google&ysclid=abc';
+
+      // Act
+      const result = analyzeUrl(url);
+
+      // Assert
+      expect(result.cleanedUrl).toBe('https://example.com/article');
+      expect(result.hasChanges).toBe(true);
+      expect(result.removedCount).toBe(2);
+      expect(result.removedParams).toEqual([
+        { key: 'utm_source', value: 'google' },
+        { key: 'ysclid', value: 'abc' },
+      ]);
+      expect(result.summary.utm).toBe(1);
+      expect(result.summary.ads).toBe(1);
+    });
+
+    test('hash that mixes a tracker and a page parameter reports only the tracker', () => {
+      // Arrange
+      const url = 'https://example.com/article#utm_source=google&page=2';
+
+      // Act
+      const result = cleanUrl(url);
+
+      // Assert
+      expect(result.cleanedUrl).toBe('https://example.com/article#page=2');
+      expect(result.removedParams).toEqual([{ key: 'utm_source', value: 'google' }]);
+    });
+
+    test('hash with only page parameters is reported as already clean', () => {
+      // Arrange
+      const url = 'https://example.com/article#page=2&sort=date';
+
+      // Act
+      const result = cleanUrl(url);
+
+      // Assert
+      expect(result.cleanedUrl).toBe('https://example.com/article#page=2&sort=date');
+      expect(result.hasChanges).toBe(false);
+      expect(result.removedCount).toBe(0);
+    });
+
     test('should clean tracking parameters from hash fragments', () => {
       const url = 'https://example.com#utm_source=newsletter&fbclid=123';
       const result = cleanUrl(url);
@@ -686,7 +730,7 @@ describe('Clean URL Logic', () => {
       const result = cleanUrl(url);
 
       expect(result.success).toBe(true);
-      expect(result.removedCount).toBe(1); // Only utm_source from query
+      expect(result.removedCount).toBe(3); // utm_source from query, fbclid and ref from hash
       expect(result.cleanedUrl).toContain('page=2');
       expect(result.cleanedUrl).not.toContain('fbclid');
       expect(result.hasChanges).toBe(true);
@@ -779,45 +823,45 @@ describe('Clean URL Logic', () => {
   // ============================================================================
   describe('cleanHashFragment helper function', () => {
     test('should return null for empty input', () => {
-      expect(cleanHashFragment('')).toBe(null);
+      expect(cleanHashFragment('').cleanedHash).toBe(null);
     });
 
     test('should preserve normal anchor links', () => {
-      expect(cleanHashFragment('section-1')).toBe('section-1');
-      expect(cleanHashFragment('top')).toBe('top');
-      expect(cleanHashFragment('installation')).toBe('installation');
+      expect(cleanHashFragment('section-1').cleanedHash).toBe('section-1');
+      expect(cleanHashFragment('top').cleanedHash).toBe('top');
+      expect(cleanHashFragment('installation').cleanedHash).toBe('installation');
     });
 
     test('should clean URL-encoded tracking params', () => {
-      expect(cleanHashFragment('utm_source%3Dgoogle')).toBe(null);
+      expect(cleanHashFragment('utm_source%3Dgoogle').cleanedHash).toBe(null);
     });
 
     test('should clean multiple URL-encoded tracking params', () => {
-      expect(cleanHashFragment('utm_source%3Dgoogle%26utm_medium%3Demail')).toBe(
+      expect(cleanHashFragment('utm_source%3Dgoogle%26utm_medium%3Demail').cleanedHash).toBe(
         null
       );
     });
 
     test('should preserve non-tracking params in hash', () => {
-      expect(cleanHashFragment('page%3D1')).toBe('page%3D1');
+      expect(cleanHashFragment('page%3D1').cleanedHash).toBe('page%3D1');
     });
 
     test('should clean tracking but preserve non-tracking in mixed hash', () => {
-      expect(cleanHashFragment('utm_source%3Dgoogle%26page%3D1')).toBe('page=1');
+      expect(cleanHashFragment('utm_source%3Dgoogle%26page%3D1').cleanedHash).toBe('page=1');
     });
 
     test('should handle malformed URL encoding gracefully', () => {
-      expect(cleanHashFragment('%invalid%')).toBe('%invalid%');
+      expect(cleanHashFragment('%invalid%').cleanedHash).toBe('%invalid%');
     });
 
     test('should handle SPA routing paths', () => {
-      expect(cleanHashFragment('/analytics?section=overview')).toBe(
+      expect(cleanHashFragment('/analytics?section=overview').cleanedHash).toBe(
         '/analytics?section=overview'
       );
     });
 
     test('should remove malformed tracking data patterns', () => {
-      expect(cleanHashFragment('242:%20Vite%20RSC,%20Next.js')).toBe(null);
+      expect(cleanHashFragment('242:%20Vite%20RSC,%20Next.js').cleanedHash).toBe(null);
     });
   });
 
